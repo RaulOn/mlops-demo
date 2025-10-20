@@ -1,25 +1,20 @@
-$schema: https://azuremlschemas.azureedge.net/latest/pipelineJob.schema.json
-type: pipeline
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
 
-display_name: mlops_training_pipeline
-description: Pipeline simple de entrenamiento para MLOps
+display_name: mlops_training_job
+description: Job de entrenamiento para MLOps
+
+command: >-
+  python train.py
+  --data-path ./data
+  --model-output ${{outputs.model_output}}
+
+code: ../src
+
+environment: azureml:AzureML-sklearn-1.0-ubuntu20.04-py38-cpu@latest
 
 compute: azureml:cpu-cluster
 
-jobs:
-  train_model:
-    type: command
-    command: >-
-      python src/train.py
-      --data-path ${{inputs.data_path}}
-      --model-output ${{outputs.model_output}}
-    code: .
-    environment: azureml:AzureML-sklearn-1.0-ubuntu20.04-py38-cpu@latest
-    inputs:
-      data_path:
-        type: uri_folder
-        path: azureml:iris-data:1
-    outputs:
-      model_output:
-        type: uri_folder
-        mode: rw_mount
+outputs:
+  model_output:
+    type: uri_folder
