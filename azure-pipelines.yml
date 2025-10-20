@@ -61,16 +61,79 @@ stages:
       displayName: 'Entrenar modelo en Azure ML'
 
 - stage: Deploy
-  displayName: 'Desplegar Modelo'
+  displayName: 'Registrar Modelo'
   dependsOn: Train
   condition: succeeded()
   jobs:
-  - deployment: DeployModel
-    displayName: 'Desplegar a Endpoint'
+  - deployment: RegisterModel
+    displayName: 'Registrar Modelo en Azure ML'
     environment: 'production'
     strategy:
       runOnce:
         deploy:
           steps:
-          - script: echo "Modelo desplegado exitosamente"
-            displayName: 'Confirmación de despliegue'
+          - task: AzureCLI@2
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                # Instalar extensión de ML
+                az extension add -n ml -y
+
+                # Obtener el último job de entrenamiento
+                echo "Obteniendo información del job de entrenamiento..."
+                JOB_NAME=$(az ml job list \
+                  --workspace-name $(workspaceName) \
+                  --resource-group $(resourceGroup) \
+                  --query "[0].name" -o tsv)
+
+                echo "Job de entrenamiento: $JOB_NAME"
+
+                # Verificar el estado del job
+                JOB_STATUS=$(az ml job show \
+                  --name $JOB_NAME \
+                  --workspace-name $(workspaceName) \
+                  --resource-group $(resourceGroup) \
+                  --query "status" -o tsv)
+
+                echo "Estado del job: $JOB_STATUS"
+
+                if [ "$JOB_STATUS" != "Completed" ]; then
+                  echo "❌ Error: El job no se completó exitosamente"
+                  exit 1
+                fi
+
+                # Generar versión basada en el timestamp
+                MODEL_VERSION=$(date +%Y%m%d%H%M%S)
+
+                # Registrar el modelo en Azure ML Model Registry
+                echo "Registrando modelo versión $MODEL_VERSION..."
+                az ml model create \
+                  --name iris-classifier \
+                  --version $MODEL_VERSION \
+                  --path "azureml://jobs/$JOB_NAME/outputs/model_output" \
+                  --type custom_model \
+                  --workspace-name $(workspaceName) \
+                  --resource-group $(resourceGroup)
+
+                echo "✅ Modelo registrado exitosamente en Azure ML Model Registry"
+                echo "   - Nombre: iris-classifier"
+                echo "   - Versión: $MODEL_VERSION"
+                echo "   - Job: $JOB_NAME"
+            displayName: 'Registrar modelo en Model Registry'
+
+          - script: |
+              echo ""
+              echo "=========================================="
+              echo "✅ DESPLIEGUE COMPLETADO"
+              echo "=========================================="
+              echo ""
+              echo "El modelo ha sido:"
+              echo "  ✓ Entrenado exitosamente"
+              echo "  ✓ Registrado en Azure ML Model Registry"
+              echo ""
+              echo "Puedes ver el modelo registrado en:"
+              echo "  Azure Portal > ML Workspace > Models"
+              echo ""
+            displayName: 'Resumen del despliegue'
